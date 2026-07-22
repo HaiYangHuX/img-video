@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { App, Button, Image, Tag } from "antd";
 
 import { fetchPrompts, type Prompt } from "@/services/api/prompts";
-import { navigationTools } from "@/constant/navigation-tools";
+import { visibleNavigationTools } from "@/constant/navigation-tools";
 import { cn } from "@/lib/utils";
 
 function Highlighter({ action, color, children }: { action: "highlight" | "underline"; color: string; children: ReactNode }) {
@@ -16,14 +16,14 @@ function Highlighter({ action, color, children }: { action: "highlight" | "under
             ) : (
                 <span className="absolute inset-x-0 bottom-0 h-1 rounded-full opacity-80" style={{ backgroundColor: color }} />
             )}
-            <span className="relative font-medium text-stone-800 dark:text-stone-200">{children}</span>
+            <span className="relative font-medium text-foreground">{children}</span>
         </span>
     );
 }
 
 export default function IndexPage() {
     const { message } = App.useApp();
-    const [primaryTool] = navigationTools;
+    const [primaryTool] = visibleNavigationTools;
     const [promptShowcase, setPromptShowcase] = useState<Prompt[]>([]);
     const [previewIndex, setPreviewIndex] = useState(0);
     const [previewOpen, setPreviewOpen] = useState(false);
@@ -35,20 +35,21 @@ export default function IndexPage() {
     }, [message]);
 
     return (
-        <main className="relative h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] text-stone-950 dark:bg-[radial-gradient(rgba(245,245,244,.18)_1px,transparent_1px)] dark:text-stone-100">
-            <section className="relative mx-auto min-h-[calc(100vh-4rem)] max-w-7xl overflow-hidden px-6">
-                <div className="pointer-events-none absolute left-[15%] top-24 size-20 rounded-full border border-dashed border-stone-200 dark:border-stone-800" />
-                <div className="pointer-events-none absolute right-[23%] top-[48%] size-20 rounded-full border border-dashed border-stone-200 dark:border-stone-800" />
+        <main className="relative h-full overflow-y-auto bg-background bg-[radial-gradient(rgba(124,92,255,.12)_1px,transparent_1px)] [background-size:18px_18px] text-foreground dark:bg-[radial-gradient(rgba(139,109,255,.16)_1px,transparent_1px)]">
+            <div className="studio-aura pointer-events-none fixed inset-0 z-0" />
+            <section className="relative z-[1] mx-auto min-h-[calc(100vh-4rem)] max-w-7xl overflow-hidden px-6">
+                <div className="pointer-events-none absolute left-[15%] top-24 size-20 rounded-full border border-dashed border-[var(--brand-ring)] opacity-50" />
+                <div className="pointer-events-none absolute right-[23%] top-[48%] size-20 rounded-full border border-dashed border-[var(--brand-ring)] opacity-40" />
 
                 <div className="relative flex min-h-[620px] flex-col items-center justify-center pt-10 text-center">
                     <h1 className="ai-title-aurora max-w-5xl text-balance text-5xl font-semibold tracking-normal sm:text-7xl lg:text-8xl">无限画布</h1>
-                    <p className="mt-8 max-w-3xl text-balance text-lg leading-8 text-stone-500 dark:text-stone-400">
+                    <p className="mt-8 max-w-3xl text-balance text-lg leading-8 text-muted-foreground">
                         在
-                        <Highlighter action="underline" color="#FF9800">
+                        <Highlighter action="underline" color="var(--brand)">
                             无限画布
                         </Highlighter>
                         中生成、连接和重组
-                        <Highlighter action="highlight" color="#87CEFA">
+                        <Highlighter action="highlight" color="var(--brand-2)">
                             图片、文字与图形
                         </Highlighter>
                         ，让创作从单次生成变成连续推演。
@@ -63,12 +64,12 @@ export default function IndexPage() {
                     </div>
                 </div>
 
-                <section className="relative mx-auto mb-20 max-w-6xl border-t border-stone-200 pt-12 dark:border-stone-800">
+                <section className="relative mx-auto mb-20 max-w-6xl border-t border-[var(--hairline)] pt-12">
                     <div className="mb-8 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start">
                         <div />
                         <div className="max-w-2xl text-center">
-                            <h2 className="text-3xl font-semibold text-stone-950 dark:text-stone-100">沉淀每一次好结果</h2>
-                            <p className="mt-3 text-base leading-7 text-stone-500 dark:text-stone-400">收藏稳定出图的提示词、参考风格和结果图片，让下一次创作从已有经验开始。</p>
+                            <h2 className="text-3xl font-semibold text-foreground">沉淀每一次好结果</h2>
+                            <p className="mt-3 text-base leading-7 text-muted-foreground">收藏稳定出图的提示词、参考风格和结果图片，让下一次创作从已有经验开始。</p>
                         </div>
                         <Button type="link" href="/prompts" className="justify-self-center md:justify-self-end" icon={<ArrowRight className="size-4" />} iconPlacement="end">
                             查看提示词库
@@ -84,7 +85,7 @@ export default function IndexPage() {
                                     setPreviewOpen(true);
                                 }}
                                 className={cn(
-                                    "group relative cursor-pointer overflow-hidden border border-stone-200 bg-stone-100 text-left dark:border-stone-800 dark:bg-stone-900",
+                                    "group relative cursor-pointer overflow-hidden rounded-2xl border border-[var(--hairline)] bg-[var(--card)] text-left transition hover:border-[var(--glass-border)]",
                                     index === 0 && "md:col-span-2 md:row-span-2",
                                     index === 3 && "md:col-span-2",
                                 )}

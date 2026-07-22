@@ -28,4 +28,8 @@ export const navigationTools = [
     },
 ] as const;
 
+export const showOnlyImageWorkbenchMenu = false;
+
+export const visibleNavigationTools = showOnlyImageWorkbenchMenu ? navigationTools.filter((tool) => tool.slug === "image") : navigationTools;
+
 export type NavigationToolSlug = (typeof navigationTools)[number]["slug"];

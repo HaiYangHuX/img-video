@@ -59,7 +59,9 @@ export type WebdavSyncConfig = {
 export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
 export type ModelCapability = "image" | "video" | "text" | "audio";
 const CHANNEL_MODEL_SEPARATOR = "::";
-const OPENAI_BASE_URL = "https://api.openai.com";
+const CONFIG_STORE_VERSION = 1;
+const LEGACY_CANVAS_IMAGE_COUNT_DEFAULT = "3";
+const OPENAI_BASE_URL = "/api/ai-proxy";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
 
 export const defaultConfig: AiConfig = {
@@ -99,7 +101,7 @@ export const defaultConfig: AiConfig = {
     quality: "auto",
     size: "1:1",
     count: "1",
-    canvasImageCount: "3",
+    canvasImageCount: "1",
 };
 
 export const defaultWebdavSyncConfig: WebdavSyncConfig = {
@@ -166,7 +168,7 @@ function modelListKey(capability: ModelCapability) {
 
 function isAiConfigReady(config: AiConfig, model: string) {
     const channel = resolveModelChannel(config, model);
-    return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
+    return Boolean(model.trim() && channel.apiKey.trim());
 }
 
 export const useConfigStore = create<ConfigStore>()(
@@ -197,7 +199,23 @@ export const useConfigStore = create<ConfigStore>()(
         }),
         {
             name: CONFIG_STORE_KEY,
+            version: CONFIG_STORE_VERSION,
             partialize: (state) => ({ config: state.config, webdav: state.webdav }),
+            migrate: (persisted, version) => {
+                const persistedState = (persisted || {}) as Partial<ConfigStore>;
+                const persistedConfig = (persistedState.config || {}) as Partial<AiConfig>;
+                if (version < 1 && persistedConfig.canvasImageCount === LEGACY_CANVAS_IMAGE_COUNT_DEFAULT) {
+                    // Previous releases persisted the old default, so carry inherited settings to the new default.
+                    return {
+                        ...persistedState,
+                        config: {
+                            ...persistedConfig,
+                            canvasImageCount: defaultConfig.canvasImageCount,
+                        },
+                    };
+                }
+                return persistedState;
+            },
             merge: (persisted, current) => {
                 const persistedState = (persisted || {}) as Partial<ConfigStore>;
                 const persistedConfig = (persistedState.config || {}) as Partial<AiConfig>;
@@ -227,7 +245,7 @@ export const useConfigStore = create<ConfigStore>()(
                         vquality: config.vquality || "720",
                         videoGenerateAudio: config.videoGenerateAudio || "true",
                         videoWatermark: config.videoWatermark || "false",
-                        canvasImageCount: config.canvasImageCount || "3",
+                        canvasImageCount: config.canvasImageCount || defaultConfig.canvasImageCount,
                         imageModels: Array.isArray(persistedConfig.imageModels) ? normalizeModelList(config.imageModels, channels) : filterModelsByCapability(models, "image"),
                         videoModels: Array.isArray(persistedConfig.videoModels) ? normalizeModelList(config.videoModels, channels) : filterModelsByCapability(models, "video"),
                         textModels: Array.isArray(persistedConfig.textModels) ? normalizeModelList(config.textModels, channels) : filterModelsByCapability(models, "text"),
@@ -251,12 +269,41 @@ export function useEffectiveConfig() {
     return useMemo(() => ({ ...config, channelMode: "local" as const }), [config]);
 }
 
+export function configuredApiKeyValue(config: AiConfig) {
+    return config.channels.find((channel) => channel.apiKey.trim())?.apiKey || config.apiKey;
+}
+
+export function hasConfiguredApiKey(config: AiConfig) {
+    return Boolean(configuredApiKeyValue(config).trim());
+}
+
+export function withQuickApiKey(config: AiConfig, apiKey: string): AiConfig {
+    const channels = config.channels.length
+        ? config.channels
+        : [
+              createModelChannel({
+                  id: "default",
+                  name: "默认渠道",
+                  apiKey,
+                  apiFormat: config.apiFormat,
+                  models: config.models.map(modelOptionName),
+              }),
+          ];
+    const configuredIndex = channels.findIndex((channel) => channel.apiKey.trim());
+    const targetIndex = configuredIndex >= 0 ? configuredIndex : 0;
+    return {
+        ...config,
+        apiKey,
+        channels: channels.map((channel, index) => (index === targetIndex ? { ...channel, apiKey } : channel)),
+    };
+}
+
 export function createModelChannel(channel?: Partial<ModelChannel>): ModelChannel {
     const apiFormat = normalizeApiFormat(channel?.apiFormat);
     return {
         id: channel?.id?.trim() || nanoid(),
         name: channel?.name?.trim() || "新渠道",
-        baseUrl: channel?.baseUrl?.trim() || defaultBaseUrlForApiFormat(apiFormat),
+        baseUrl: defaultBaseUrlForApiFormat(apiFormat),
         apiKey: channel?.apiKey || "",
         apiFormat,
         models: uniqueRawModels(channel?.models || []),
@@ -351,7 +398,7 @@ function normalizeChannels(config: AiConfig) {
             }),
         );
     }
-    return channels.map((channel) => ({ ...channel, models: uniqueRawModels(channel.models) }));
+    return channels.map((channel) => ({ ...channel, baseUrl: defaultBaseUrlForApiFormat(channel.apiFormat), models: uniqueRawModels(channel.models) }));
 }
 
 export function defaultBaseUrlForApiFormat(apiFormat: ApiCallFormat) {

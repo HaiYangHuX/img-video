@@ -9,6 +9,13 @@ import React from "react";
 export const metadata: Metadata = {
     title: "无限画布",
     description: "一个无限画布创作工具",
+    icons: {
+        icon: [
+            { url: "/favicon.ico", sizes: "32x32" },
+            { url: "/icon.png", type: "image/png", sizes: "256x256" },
+        ],
+        apple: "/apple-icon.png",
+    },
 };
 
 export default function RootLayout({

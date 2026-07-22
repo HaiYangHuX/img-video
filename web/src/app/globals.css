@@ -42,78 +42,128 @@
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
     --color-card: var(--card);
+    /* Dark Studio 品牌色 —— 可用 bg-brand / text-brand-hi 等工具类 */
+    --color-brand: var(--brand);
+    --color-brand-hi: var(--brand-hi);
+    --color-brand-2: var(--brand-2);
+    --color-ok: var(--ok);
+    --color-warn: var(--warn);
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* =====================================================================
+   Dark Studio 设计系统
+   近黑底 · 电光紫强调 · 玻璃质感 · 大圆角
+   ===================================================================== */
 :root {
-    --radius: 0.625rem;
-    --border: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --input: oklch(0.922 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --radius: 0.875rem;
+
+    /* 品牌 —— 电光紫 → 靛蓝 */
+    --brand: #7c5cff;
+    --brand-hi: #9a7bff;
+    --brand-2: #5b7cff;
+    --brand-grad: linear-gradient(135deg, #9a7bff 0%, #6d5cff 55%, #5b7cff 100%);
+    --brand-soft: rgba(124, 92, 255, 0.12);
+    --brand-ring: rgba(124, 92, 255, 0.4);
+    --brand-glow: 0 0 0 1px rgba(124, 92, 255, 0.32), 0 12px 32px -8px rgba(109, 92, 255, 0.5);
+
+    /* 玻璃 / 描边 */
+    --glass: rgba(15, 15, 22, 0.04);
+    --glass-strong: rgba(15, 15, 22, 0.07);
+    --glass-border: rgba(15, 15, 22, 0.1);
+    --hairline: rgba(15, 15, 22, 0.08);
+
+    /* 语义 */
+    --ok: #10b981;
+    --warn: #f59e0b;
+
+    /* shadcn token —— 浅色(精修中性 + 紫色强调) */
+    --border: rgba(15, 15, 22, 0.1);
+    --ring: #7c5cff;
+    --background: #ffffff;
+    --foreground: #16161c;
+    --card: #ffffff;
+    --card-foreground: #16161c;
+    --popover: #ffffff;
+    --popover-foreground: #16161c;
+    --primary: #7c5cff;
+    --primary-foreground: #ffffff;
+    --secondary: #f4f4f6;
+    --secondary-foreground: #16161c;
+    --muted: #f4f4f6;
+    --muted-foreground: #6c6c7c;
+    --accent: #f1eeff;
+    --accent-foreground: #4a3aa8;
+    --destructive: #ef4444;
+    --input: rgba(15, 15, 22, 0.12);
+    --chart-1: #7c5cff;
+    --chart-2: #5b7cff;
+    --chart-3: #22d3ee;
+    --chart-4: #f59e0b;
+    --chart-5: #ec4899;
+    --sidebar: #fafafa;
+    --sidebar-foreground: #16161c;
+    --sidebar-primary: #7c5cff;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #f1eeff;
+    --sidebar-accent-foreground: #4a3aa8;
+    --sidebar-border: rgba(15, 15, 22, 0.08);
+    --sidebar-ring: #7c5cff;
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --border: oklch(1 0 0 / 10%);
-    --ring: oklch(0.556 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --input: oklch(1 0 0 / 15%);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    /* 品牌 —— 暗底上提亮 */
+    --brand: #8b6dff;
+    --brand-hi: #a48cff;
+    --brand-2: #5b7cff;
+    --brand-grad: linear-gradient(135deg, #9a7bff 0%, #6d5cff 55%, #5b7cff 100%);
+    --brand-soft: rgba(139, 109, 255, 0.14);
+    --brand-ring: rgba(139, 109, 255, 0.45);
+    --brand-glow: 0 0 0 1px rgba(139, 109, 255, 0.35), 0 10px 30px -6px rgba(109, 92, 255, 0.55);
+
+    /* 玻璃 / 描边 */
+    --glass: rgba(255, 255, 255, 0.045);
+    --glass-strong: rgba(255, 255, 255, 0.07);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --hairline: rgba(255, 255, 255, 0.07);
+
+    --ok: #34d3a6;
+    --warn: #ffb44c;
+
+    /* shadcn token —— Dark Studio */
+    --background: #08080b;
+    --foreground: #f3f3f6;
+    --border: rgba(255, 255, 255, 0.09);
+    --ring: #8b6dff;
+    --card: #131319;
+    --card-foreground: #f3f3f6;
+    --popover: #1a1a22;
+    --popover-foreground: #f3f3f6;
+    --primary: #8b6dff;
+    --primary-foreground: #ffffff;
+    --secondary: #1a1a22;
+    --secondary-foreground: #f3f3f6;
+    --muted: #16161c;
+    --muted-foreground: #a4a4b2;
+    --accent: #22222c;
+    --accent-foreground: #f3f3f6;
+    --destructive: #ff6b6b;
+    --input: rgba(255, 255, 255, 0.12);
+    --chart-1: #8b6dff;
+    --chart-2: #5b7cff;
+    --chart-3: #22d3ee;
+    --chart-4: #ffb44c;
+    --chart-5: #ff5c9d;
+    --sidebar: #0b0b0f;
+    --sidebar-foreground: #f3f3f6;
+    --sidebar-primary: #8b6dff;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #1a1a22;
+    --sidebar-accent-foreground: #f3f3f6;
+    --sidebar-border: rgba(255, 255, 255, 0.07);
+    --sidebar-ring: #8b6dff;
 }
 
 @layer base {
@@ -140,8 +190,39 @@
 }
 
 @layer utilities {
+    /* 玻璃面板：磨砂背景 + 细描边 */
+    .glass-panel {
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(20px) saturate(140%);
+        -webkit-backdrop-filter: blur(20px) saturate(140%);
+    }
+
+    /* 品牌渐变背景 / 文字 */
+    .brand-gradient {
+        background: var(--brand-grad);
+    }
+    .brand-text {
+        background: var(--brand-grad);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+    }
+
+    /* 紫色光晕（用于主操作按钮） */
+    .brand-glow {
+        box-shadow: var(--brand-glow);
+    }
+
+    /* 氛围光背景 */
+    .studio-aura {
+        background:
+            radial-gradient(720px 420px at 16% -10%, var(--brand-soft), transparent 60%),
+            radial-gradient(680px 460px at 94% 2%, rgba(91, 124, 255, 0.1), transparent 62%);
+    }
+
     .ai-title-aurora {
-        background: linear-gradient(90deg, #111827 0%, #111827 36%, #6b7280 54%, #111827 72%, #111827 100%);
+        background: linear-gradient(90deg, #6d5cff 0%, #7c5cff 32%, #5b7cff 50%, #9a7bff 68%, #6d5cff 100%);
         background-size: 220% 100%;
         -webkit-background-clip: text;
         background-clip: text;
@@ -150,7 +231,7 @@
     }
 
     .dark .ai-title-aurora {
-        background: linear-gradient(90deg, #fafaf9 0%, #fafaf9 36%, #a8a29e 54%, #fafaf9 72%, #fafaf9 100%);
+        background: linear-gradient(90deg, #a48cff 0%, #9a7bff 32%, #7c8cff 50%, #c4b5ff 68%, #a48cff 100%);
         background-size: 220% 100%;
         -webkit-background-clip: text;
         background-clip: text;
@@ -199,8 +280,8 @@
 
     .prompt-filter-tag.ant-tag-checkable.is-active,
     .prompt-filter-tag.ant-tag-checkable-checked {
-        background: #111111;
-        border-color: #111111;
+        background: var(--brand);
+        border-color: var(--brand);
         color: #ffffff;
         font-weight: 600;
     }
@@ -216,12 +297,12 @@
 
     .dark .prompt-filter-tag.ant-tag-checkable.is-active,
     .dark .prompt-filter-tag.ant-tag-checkable-checked {
-        background: rgba(250, 250, 249, 0.96);
-        border-color: rgba(255, 255, 255, 0.88);
+        background: var(--brand);
+        border-color: var(--brand-hi);
         box-shadow:
-            0 0 0 1px rgba(255, 255, 255, 0.18),
-            0 6px 18px rgba(0, 0, 0, 0.22);
-        color: #0c0a09 !important;
+            0 0 0 1px rgba(139, 109, 255, 0.3),
+            0 6px 18px rgba(109, 92, 255, 0.35);
+        color: #ffffff !important;
         font-weight: 700;
     }
 

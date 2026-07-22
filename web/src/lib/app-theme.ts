@@ -1,35 +1,51 @@
 import type { ThemeConfig } from "antd";
 import { theme as antdTheme } from "antd";
 
-const neutral = {
+/**
+ * Dark Studio —— Ant Design 主题
+ * 与 globals.css 的 token 保持一致：电光紫主色 + 暗底玻璃容器 + 大圆角。
+ */
+const studio = {
     light: {
-        primary: "#171717",
-        primaryHover: "#000000",
+        primary: "#7c5cff",
+        primaryHover: "#6d5cff",
+        primaryActive: "#5b4ce0",
         primaryText: "#ffffff",
-        menuBg: "#f5f5f5",
-        menuText: "#171717",
-        selectActiveBg: "#f5f5f5",
-        selectSelectedBg: "#f0f0f0",
-        selectText: "#171717",
-        tableSelectedBg: "rgba(17, 17, 17, 0.05)",
-        tableSelectedHoverBg: "rgba(17, 17, 17, 0.08)",
+        bgLayout: "#fafafa",
+        bgContainer: "#ffffff",
+        bgElevated: "#ffffff",
+        border: "rgba(15,15,22,0.1)",
+        borderSecondary: "rgba(15,15,22,0.07)",
+        menuBg: "#f1eeff",
+        menuText: "#4a3aa8",
+        selectActiveBg: "#f4f4f6",
+        selectSelectedBg: "#f1eeff",
+        selectText: "#4a3aa8",
+        tableSelectedBg: "rgba(124,92,255,0.08)",
+        tableSelectedHoverBg: "rgba(124,92,255,0.12)",
     },
     dark: {
-        primary: "#fafafa",
-        primaryHover: "#ffffff",
-        primaryText: "#171717",
-        menuBg: "#262626",
-        menuText: "#fafafa",
-        selectActiveBg: "#262626",
-        selectSelectedBg: "#333333",
-        selectText: "#fafafa",
-        tableSelectedBg: "rgba(255, 255, 255, 0.08)",
-        tableSelectedHoverBg: "rgba(255, 255, 255, 0.12)",
+        primary: "#8b6dff",
+        primaryHover: "#a48cff",
+        primaryActive: "#7c5cff",
+        primaryText: "#ffffff",
+        bgLayout: "#08080b",
+        bgContainer: "#131319",
+        bgElevated: "#1a1a22",
+        border: "rgba(255,255,255,0.12)",
+        borderSecondary: "rgba(255,255,255,0.07)",
+        menuBg: "#1a1a22",
+        menuText: "#f3f3f6",
+        selectActiveBg: "#22222c",
+        selectSelectedBg: "rgba(139,109,255,0.16)",
+        selectText: "#f3f3f6",
+        tableSelectedBg: "rgba(139,109,255,0.12)",
+        tableSelectedHoverBg: "rgba(139,109,255,0.18)",
     },
 };
 
 export function getAntThemeConfig(dark: boolean): ThemeConfig {
-    const color = dark ? neutral.dark : neutral.light;
+    const color = dark ? studio.dark : studio.light;
 
     return {
         algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -39,30 +55,65 @@ export function getAntThemeConfig(dark: boolean): ThemeConfig {
             colorInfo: color.primary,
             colorLink: color.primary,
             colorLinkHover: color.primaryHover,
-            colorLinkActive: color.primary,
+            colorLinkActive: color.primaryActive,
             colorTextLightSolid: color.primaryText,
+            colorBgLayout: color.bgLayout,
+            colorBgContainer: color.bgContainer,
+            colorBgElevated: color.bgElevated,
+            colorBorder: color.border,
+            colorBorderSecondary: color.borderSecondary,
+            borderRadius: 10,
+            borderRadiusLG: 14,
+            borderRadiusSM: 8,
+            controlHeight: 34,
+            wireframe: false,
         },
         components: {
             Button: {
                 primaryShadow: "none",
+                fontWeight: 540,
+                controlHeight: 34,
+                borderRadius: 10,
+            },
+            Input: {
+                borderRadius: 12,
+                activeShadow: `0 0 0 3px ${dark ? "rgba(139,109,255,0.2)" : "rgba(124,92,255,0.16)"}`,
+            },
+            InputNumber: {
+                borderRadius: 10,
+            },
+            Select: {
+                borderRadius: 10,
+                optionActiveBg: color.selectActiveBg,
+                optionSelectedBg: color.selectSelectedBg,
+                optionSelectedColor: color.selectText,
             },
             Menu: {
                 itemActiveBg: color.menuBg,
                 itemHoverBg: color.menuBg,
                 itemSelectedBg: color.menuBg,
                 itemSelectedColor: color.menuText,
-                darkItemHoverBg: neutral.dark.menuBg,
-                darkItemSelectedBg: neutral.dark.menuBg,
-                darkItemSelectedColor: neutral.dark.menuText,
+                darkItemHoverBg: studio.dark.menuBg,
+                darkItemSelectedBg: studio.dark.menuBg,
+                darkItemSelectedColor: studio.dark.menuText,
             },
-            Select: {
-                optionActiveBg: color.selectActiveBg,
-                optionSelectedBg: color.selectSelectedBg,
-                optionSelectedColor: color.selectText,
+            Modal: {
+                borderRadiusLG: 18,
+            },
+            Drawer: {
+                /* keep default */
+            },
+            Segmented: {
+                borderRadius: 10,
+                itemSelectedBg: color.selectSelectedBg,
+                itemSelectedColor: color.selectText,
             },
             Table: {
                 rowSelectedBg: color.tableSelectedBg,
                 rowSelectedHoverBg: color.tableSelectedHoverBg,
+            },
+            Tooltip: {
+                borderRadius: 10,
             },
         },
     };

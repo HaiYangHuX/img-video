@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FileText, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Image, Input, Modal, Tag, Tooltip, Typography } from "antd";
 import localforage from "localforage";
@@ -11,6 +11,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { buildPromptWithImageSkill, isSupportedImageSkillFile, type UploadedImageSkill } from "@/lib/image-skill-prompt";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -39,6 +40,18 @@ type GenerationResult = {
     error?: string;
 };
 
+type ActiveSession = {
+    id: string;
+    snapshot: { prompt: string; references: ReferenceImage[]; skill: ImageSkill | null };
+    running: boolean;
+    startedAt: number;
+    results: GenerationResult[];
+};
+
+type ImageSkill = UploadedImageSkill & {
+    bytes: number;
+};
+
 type GenerationLog = {
     id: string;
     createdAt: number;
@@ -55,6 +68,7 @@ type GenerationLog = {
     size: string;
     quality: string;
     status: "成功" | "失败";
+    skill?: ImageSkill | null;
     images: GeneratedImage[];
     thumbnails: string[];
 };
@@ -64,12 +78,14 @@ type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
 const LOG_STORE_KEY = "infinite-canvas:image_generation_logs";
+const IMAGE_SKILL_MAX_BYTES = 64 * 1024;
 const RESULT_ACTION_BUTTON_CLASS = "min-w-0 px-1.5 [&_.ant-btn-icon]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate";
 const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
 
 export default function ImagePage() {
     const { message } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const skillInputRef = useRef<HTMLInputElement>(null);
     const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
@@ -78,18 +94,23 @@ export default function ImagePage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
-    const [results, setResults] = useState<GenerationResult[]>([]);
+    const [uploadedSkill, setUploadedSkill] = useState<ImageSkill | null>(null);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
-    const [running, setRunning] = useState(false);
+    const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
     const [logsOpen, setLogsOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
-    const [startedAt, setStartedAt] = useState(0);
     const [elapsedMs, setElapsedMs] = useState(0);
     const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
     const [previewLog, setPreviewLog] = useState<GenerationLog | null>(null);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+
+    const running = Boolean(activeSession?.running);
+    const startedAt = activeSession?.startedAt ?? 0;
+    const results: GenerationResult[] = previewLog
+        ? previewLog.images.map((image) => ({ id: image.id, status: "success", image }))
+        : activeSession?.results ?? [];
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
@@ -137,6 +158,25 @@ export default function ImagePage() {
         }
     };
 
+    const uploadSkill = async (file?: File) => {
+        if (!file) return;
+        if (!isSupportedImageSkillFile(file)) {
+            message.error("请上传 .md 或 .txt 文件");
+            return;
+        }
+        if (file.size > IMAGE_SKILL_MAX_BYTES) {
+            message.error(`Skill 文件不能超过 ${formatBytes(IMAGE_SKILL_MAX_BYTES)}`);
+            return;
+        }
+        const content = (await file.text()).trim();
+        if (!content) {
+            message.error("Skill 文件内容为空");
+            return;
+        }
+        setUploadedSkill({ name: file.name, content, bytes: file.size });
+        message.success("已加载本次生成 Skill");
+    };
+
     const generate = async () => {
         const text = prompt.trim();
         if (!text) {
@@ -152,14 +192,24 @@ export default function ImagePage() {
         const snapshot = buildRequestSnapshot();
         if (!snapshot) return;
 
-        setElapsedMs(0);
-        setRunning(true);
-        setPreviewLog(null);
-        setResults(Array.from({ length: generationCount }, () => ({ id: nanoid(), status: "pending" })));
-        const batchStartedAt = performance.now();
-        setStartedAt(batchStartedAt);
+        // 若正在预览某条历史记录，则在该记录上继续生成（追加图片），而不是新开一条
+        const baseLog = previewLog;
+        const existingResults: GenerationResult[] = baseLog ? baseLog.images.map((image) => ({ id: image.id, status: "success", image })) : [];
+        const offset = existingResults.length;
 
-        const tasks = Array.from({ length: generationCount }, (_, index) => runGenerationSlot(index, snapshot));
+        const sessionId = nanoid();
+        const batchStartedAt = performance.now();
+        setElapsedMs(0);
+        setPreviewLog(null);
+        setActiveSession({
+            id: sessionId,
+            snapshot: { prompt: text, references: snapshot.references, skill: snapshot.skill },
+            running: true,
+            startedAt: batchStartedAt,
+            results: [...existingResults, ...Array.from({ length: generationCount }, () => ({ id: nanoid(), status: "pending" as const }))],
+        });
+
+        const tasks = Array.from({ length: generationCount }, (_, index) => runGenerationSlot(sessionId, offset + index, snapshot));
 
         const result = await Promise.allSettled(tasks);
         const successImages = result.filter((item): item is PromiseFulfilledResult<GeneratedImage> => item.status === "fulfilled").map((item) => item.value);
@@ -174,22 +224,23 @@ export default function ImagePage() {
                     return { ...image, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
                 }),
             );
-            saveLog(
-                buildLog({
-                    prompt: text,
-                    model,
-                    config: { ...snapshot.config, count: String(generationCount) },
-                    references: snapshot.references,
-                    durationMs: performance.now() - batchStartedAt,
-                    successCount,
-                    failCount,
-                    status: successCount ? "成功" : "失败",
-                    images: logImages,
-                }),
-            );
-            successCount ? message.success("图片已生成") : message.error(failed?.reason instanceof Error ? failed.reason.message : "生成失败");
+            const savedLog: GenerationLog = baseLog ? mergeLog(baseLog, { prompt: text, references: snapshot.references, skill: snapshot.skill, durationMs: performance.now() - batchStartedAt, successCount, failCount, addedCount: generationCount, images: logImages }) : buildLog({
+                prompt: text,
+                model,
+                config: { ...snapshot.config, count: String(generationCount) },
+                references: snapshot.references,
+                skill: snapshot.skill,
+                durationMs: performance.now() - batchStartedAt,
+                successCount,
+                failCount,
+                status: successCount ? "成功" : "失败",
+                images: logImages,
+            });
+            saveLog(savedLog);
+            setPreviewLog((current) => (current ? current : savedLog));
+            successCount ? message.success(baseLog ? "已追加到当前记录" : "图片已生成") : message.error(failed?.reason instanceof Error ? failed.reason.message : "生成失败");
         } finally {
-            setRunning(false);
+            setActiveSession((current) => (current?.id === sessionId ? null : current));
         }
     };
 
@@ -232,11 +283,11 @@ export default function ImagePage() {
     const createSession = () => {
         setPrompt("");
         setReferences([]);
-        setResults([]);
+        setUploadedSkill(null);
         setElapsedMs(0);
-        setStartedAt(0);
         setSelectedLogIds([]);
         setPreviewLog(null);
+        setActiveSession(null);
     };
 
     const deleteSelectedLogs = () => {
@@ -244,7 +295,6 @@ export default function ImagePage() {
         void Promise.all([deleteStoredImages(imageKeys), ...selectedLogIds.map((id) => logStore.removeItem(id))]).then(refreshLogs);
         if (previewLog && selectedLogIds.includes(previewLog.id)) {
             setPreviewLog(null);
-            setResults([]);
         }
         setSelectedLogIds([]);
         setDeleteConfirmOpen(false);
@@ -261,11 +311,20 @@ export default function ImagePage() {
         setLogsOpen(false);
         setPrompt(log.prompt);
         setReferences(log.references || []);
+        setUploadedSkill(log.skill || null);
         if (log.config.imageModel || log.model) updateConfig("imageModel", log.config.imageModel || log.model);
         if (log.config.quality) updateConfig("quality", log.config.quality);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        setResults(log.images.map((image) => ({ id: image.id, status: "success", image })));
+    };
+
+    const resumeActiveSession = () => {
+        if (!activeSession) return;
+        setPreviewLog(null);
+        setLogsOpen(false);
+        setPrompt(activeSession.snapshot.prompt);
+        setReferences(activeSession.snapshot.references);
+        setUploadedSkill(activeSession.snapshot.skill);
     };
 
     const buildRequestSnapshot = () => {
@@ -279,54 +338,63 @@ export default function ImagePage() {
             openConfigDialog(true);
             return null;
         }
-        return { text, config: { ...effectiveConfig, model, count: "1" }, references: [...references] };
+        return { text, requestText: buildPromptWithImageSkill(text, uploadedSkill), config: { ...effectiveConfig, model, count: "1" }, references: [...references], skill: uploadedSkill };
     };
 
-    const runGenerationSlot = async (index: number, snapshot: { text: string; config: AiConfig; references: ReferenceImage[] }) => {
+    const updateSessionResult = (sessionId: string, index: number, next: Partial<GenerationResult>) => {
+        setActiveSession((current) => (current && current.id === sessionId ? { ...current, results: updateResultAt(current.results, index, next) } : current));
+    };
+
+    const runGenerationSlot = async (sessionId: string, index: number, snapshot: { requestText: string; config: AiConfig; references: ReferenceImage[] }) => {
         const itemStartedAt = performance.now();
         try {
-            const result = snapshot.references.length ? await requestEdit(snapshot.config, snapshot.text, snapshot.references) : await requestGeneration(snapshot.config, snapshot.text);
+            const result = snapshot.references.length ? await requestEdit(snapshot.config, snapshot.requestText, snapshot.references) : await requestGeneration(snapshot.config, snapshot.requestText);
             const image = result[0];
             if (!image) throw new Error("接口没有返回图片");
             const meta = await readImageMeta(image.dataUrl);
             const nextImage = { id: image.id, dataUrl: image.dataUrl, durationMs: performance.now() - itemStartedAt, width: meta.width, height: meta.height, bytes: getDataUrlByteSize(image.dataUrl) };
-            setResults((value) => updateResultAt(value, index, { status: "success", image: nextImage }));
+            updateSessionResult(sessionId, index, { status: "success", image: nextImage });
             return nextImage;
         } catch (error) {
-            setResults((value) => updateResultAt(value, index, { status: "failed", error: error instanceof Error ? error.message : "生成失败" }));
+            updateSessionResult(sessionId, index, { status: "failed", error: error instanceof Error ? error.message : "生成失败" });
             throw error;
         }
     };
 
     const retryResult = (index: number) => {
+        if (!activeSession || previewLog) return;
         const snapshot = buildRequestSnapshot();
         if (!snapshot) return;
-        setPreviewLog(null);
-        setResults((value) => updateResultAt(value, index, { status: "pending", error: undefined, image: undefined }));
-        void runGenerationSlot(index, snapshot).catch(() => {});
+        const sessionId = activeSession.id;
+        updateSessionResult(sessionId, index, { status: "pending", error: undefined, image: undefined });
+        void runGenerationSlot(sessionId, index, snapshot).catch(() => {});
     };
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
+        <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
             <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[320px_minmax(0,1fr)]">
-                <aside className="thin-scrollbar hidden min-h-0 overflow-y-auto rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:block">
+                <aside className="thin-scrollbar hidden min-h-0 overflow-y-auto rounded-2xl border border-[var(--hairline)] bg-card p-4 lg:block">
                     <LogPanel
                         logs={logs}
                         selectedLogIds={selectedLogIds}
                         activeLogId={previewLog?.id}
+                        activeSession={activeSession}
+                        isActiveSessionFocused={!previewLog && Boolean(activeSession)}
+                        elapsedMs={elapsedMs}
                         onSelectedLogIdsChange={setSelectedLogIds}
                         onCreateSession={createSession}
                         onDeleteSelected={() => setDeleteConfirmOpen(true)}
                         onPreviewLog={(log) => void previewGenerationLog(log)}
+                        onResumeActiveSession={resumeActiveSession}
                     />
                 </aside>
 
                 <section className="grid gap-3 lg:min-h-0 lg:overflow-hidden xl:grid-cols-[420px_minmax(0,1fr)]">
-                    <div className="thin-scrollbar flex flex-col rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto">
+                    <div className="thin-scrollbar flex flex-col rounded-2xl border border-[var(--hairline)] bg-card p-4 lg:min-h-0 lg:overflow-y-auto">
                         <div>
                             <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                    <h1 className="text-2xl font-semibold text-stone-950 dark:text-stone-100">生图工作台</h1>
+                                    <h1 className="text-2xl font-semibold text-foreground">生图工作台</h1>
                                 </div>
                                 <div className="flex shrink-0 gap-2 lg:hidden">
                                     <Button icon={<History className="size-4" />} onClick={() => setLogsOpen(true)}>
@@ -355,6 +423,31 @@ export default function ImagePage() {
                                 <Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={7} placeholder="描述画面主体、风格、构图、光线和用途" />
                             </div>
 
+                            <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[var(--hairline)] bg-[var(--glass)] px-3 py-2 text-sm">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <FileText className="size-4 shrink-0 text-[var(--brand-hi)]" />
+                                    <span className="shrink-0 font-semibold">本次 Skill</span>
+                                    {uploadedSkill ? (
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <span className="truncate font-medium">{uploadedSkill.name}</span>
+                                            <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(uploadedSkill.bytes)}</span>
+                                        </div>
+                                    ) : (
+                                        <span className="truncate text-muted-foreground">未上传</span>
+                                    )}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                    <Button size="small" icon={<Upload className="size-3.5" />} onClick={() => skillInputRef.current?.click()}>
+                                        上传
+                                    </Button>
+                                    {uploadedSkill ? (
+                                        <Button size="small" type="text" danger icon={<Trash2 className="size-3.5" />} onClick={() => setUploadedSkill(null)}>
+                                            移除
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            </div>
+
                             <div className="min-w-0">
                                 <div className="mb-2 flex items-center justify-between gap-3">
                                     <span className="text-base font-semibold">参考图</span>
@@ -368,7 +461,7 @@ export default function ImagePage() {
                                     </div>
                                 </div>
                                 <div
-                                    className="hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 pb-3 overscroll-x-contain dark:border-stone-700"
+                                    className="hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-xl border border-dashed border-[var(--glass-border)] p-2 pb-3 overscroll-x-contain"
                                     onWheel={(event) => {
                                         if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth) return;
                                         event.preventDefault();
@@ -376,7 +469,7 @@ export default function ImagePage() {
                                     }}
                                 >
                                     {references.map((item, index) => (
-                                        <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
+                                        <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-[var(--hairline)]">
                                             <img src={item.dataUrl} alt={item.name} className="size-full object-cover" />
                                             <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{imageReferenceLabel(index)}</span>
                                             <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => setReferences((value) => moveListItem(value, index, offset))} />
@@ -390,12 +483,12 @@ export default function ImagePage() {
                                             </button>
                                         </div>
                                     ))}
-                                    {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">暂无参考图</div> : null}
+                                    {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-muted-foreground">暂无参考图</div> : null}
                                 </div>
                             </div>
 
-                            <div className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm dark:border-stone-800 dark:bg-stone-900 sm:hidden">
-                                <span className="truncate text-stone-500 dark:text-stone-400">
+                            <div className="flex items-center justify-between rounded-xl border border-[var(--hairline)] bg-[var(--glass)] px-3 py-2 text-sm sm:hidden">
+                                <span className="truncate text-muted-foreground">
                                     {modelOptionLabel(effectiveConfig, model)} · {effectiveConfig.size} · {effectiveConfig.quality}
                                 </span>
                                 <Button size="small" type="text" icon={<SlidersHorizontal className="size-4" />} onClick={() => setSettingsOpen(true)}>
@@ -415,7 +508,7 @@ export default function ImagePage() {
                         </div>
                     </div>
 
-                    <div className="thin-scrollbar rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto lg:p-5">
+                    <div className="thin-scrollbar rounded-2xl border border-[var(--hairline)] bg-card p-4 lg:min-h-0 lg:overflow-y-auto lg:p-5">
                         <div className="mb-4 flex items-center justify-between gap-3">
                             <div>
                                 <h2 className="text-xl font-semibold">生成结果</h2>
@@ -435,8 +528,8 @@ export default function ImagePage() {
                                 )}
                             </div>
                         ) : (
-                            <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-stone-300 text-center dark:border-stone-700 lg:min-h-[560px]">
-                                <ImagePlus className="mb-4 size-11 text-stone-400" />
+                            <div className="flex min-h-[320px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--glass-border)] text-center lg:min-h-[560px]">
+                                <ImagePlus className="mb-4 size-11 text-[var(--brand-hi)]" />
                                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有生成图片" />
                             </div>
                         )}
@@ -454,15 +547,29 @@ export default function ImagePage() {
                     event.target.value = "";
                 }}
             />
+            <input
+                ref={skillInputRef}
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                className="hidden"
+                onChange={(event) => {
+                    void uploadSkill(event.target.files?.[0]);
+                    event.target.value = "";
+                }}
+            />
             <Drawer title="生成记录" placement="bottom" size="large" open={logsOpen} onClose={() => setLogsOpen(false)}>
                 <LogPanel
                     logs={logs}
                     selectedLogIds={selectedLogIds}
                     activeLogId={previewLog?.id}
+                    activeSession={activeSession}
+                    isActiveSessionFocused={!previewLog && Boolean(activeSession)}
+                    elapsedMs={elapsedMs}
                     onSelectedLogIdsChange={setSelectedLogIds}
                     onCreateSession={createSession}
                     onDeleteSelected={() => setDeleteConfirmOpen(true)}
                     onPreviewLog={(log) => void previewGenerationLog(log)}
+                    onResumeActiveSession={resumeActiveSession}
                 />
             </Drawer>
             <Drawer title="参数" placement="bottom" size="82vh" open={settingsOpen} onClose={() => setSettingsOpen(false)}>
@@ -509,10 +616,10 @@ function ResultImageCard({
     onSaveAsset: (image: GeneratedImage, index: number) => void;
 }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
+        <div className="overflow-hidden rounded-2xl border border-[var(--hairline)] bg-background">
             <Image src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
-            <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 dark:border-stone-800">
-                <div className="flex min-w-0 gap-x-2 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
+            <div className="space-y-2 border-t border-[var(--hairline)] px-3 py-2.5">
+                <div className="flex min-w-0 gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <span>
                         {image.width}x{image.height}
                     </span>
@@ -543,16 +650,15 @@ function ResultImageCard({
 
 function PendingImageCard() {
     return (
-        <div className="relative aspect-square overflow-hidden rounded-lg border border-dashed border-stone-300 bg-stone-50 dark:border-stone-700 dark:bg-stone-900">
+        <div className="relative aspect-square overflow-hidden rounded-2xl border border-dashed border-[var(--glass-border)] bg-[var(--glass)]">
             <div
-                className="absolute inset-0 opacity-60"
+                className="absolute inset-0 opacity-70"
                 style={{
-                    backgroundImage: "radial-gradient(circle, rgba(120,113,108,0.35) 1.4px, transparent 1.6px)",
-                    backgroundSize: "16px 16px",
+                    backgroundImage: "repeating-linear-gradient(115deg, rgba(139,109,255,.08) 0 12px, transparent 12px 24px)",
                 }}
             />
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-stone-500 dark:text-stone-400">
-                <LoaderCircle className="size-6 animate-spin" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                <LoaderCircle className="size-6 animate-spin text-[var(--brand-hi)]" />
                 <span>生成中</span>
             </div>
         </div>
@@ -561,14 +667,14 @@ function PendingImageCard() {
 
 function FailedImageCard({ error, onRetry }: { error: string; onRetry: () => void }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-red-200 bg-red-50 dark:border-red-950 dark:bg-red-950/20">
+        <div className="overflow-hidden rounded-2xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/8">
             <div className="flex aspect-square flex-col items-center justify-center gap-3 p-5 text-center">
-                <div className="text-sm font-medium text-red-600 dark:text-red-300">生成失败</div>
-                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-red-500 dark:!text-red-300">
+                <div className="text-sm font-medium text-[var(--destructive)]">生成失败</div>
+                <Typography.Paragraph ellipsis={{ rows: 4 }} className="!mb-0 !text-xs !text-[var(--destructive)]/80">
                     {error}
                 </Typography.Paragraph>
             </div>
-            <div className="flex justify-end border-t border-red-200 p-3 dark:border-red-950">
+            <div className="flex justify-end border-t border-[var(--destructive)]/20 p-3">
                 <Button size="small" danger onClick={onRetry}>
                     重试
                 </Button>
@@ -585,18 +691,26 @@ function LogPanel({
     logs,
     selectedLogIds,
     activeLogId,
+    activeSession,
+    isActiveSessionFocused,
+    elapsedMs,
     onSelectedLogIdsChange,
     onCreateSession,
     onDeleteSelected,
     onPreviewLog,
+    onResumeActiveSession,
 }: {
     logs: GenerationLog[];
     selectedLogIds: string[];
     activeLogId?: string;
+    activeSession: ActiveSession | null;
+    isActiveSessionFocused: boolean;
+    elapsedMs: number;
     onSelectedLogIdsChange: (ids: string[]) => void;
     onCreateSession: () => void;
     onDeleteSelected: () => void;
     onPreviewLog: (log: GenerationLog) => void;
+    onResumeActiveSession: () => void;
 }) {
     const allSelected = Boolean(logs.length) && selectedLogIds.length === logs.length;
     const toggleAll = () => onSelectedLogIdsChange(allSelected ? [] : logs.map((log) => log.id));
@@ -620,7 +734,10 @@ function LogPanel({
                     删除
                 </Button>
             </div>
-            <div className="space-y-3">
+            <div className="flex flex-col gap-4">
+                {activeSession ? (
+                    <ActiveSessionCard session={activeSession} focused={isActiveSessionFocused} elapsedMs={elapsedMs} onClick={onResumeActiveSession} />
+                ) : null}
                 {logs.map((log) => (
                     <LogCard
                         key={log.id}
@@ -631,9 +748,63 @@ function LogPanel({
                         onClick={() => onPreviewLog(log)}
                     />
                 ))}
-                {!logs.length ? <div className="flex min-h-48 items-center justify-center rounded-lg border border-dashed border-stone-300 text-center text-sm text-stone-500 dark:border-stone-700">暂无生成记录</div> : null}
+                {!activeSession && !logs.length ? <div className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-[var(--glass-border)] text-center text-sm text-muted-foreground">暂无生成记录</div> : null}
             </div>
         </>
+    );
+}
+
+function ActiveSessionCard({ session, focused, elapsedMs, onClick }: { session: ActiveSession; focused: boolean; elapsedMs: number; onClick: () => void }) {
+    const successCount = session.results.filter((item) => item.status === "success").length;
+    const failCount = session.results.filter((item) => item.status === "failed").length;
+    const pendingCount = session.results.length - successCount - failCount;
+    const title = session.snapshot.prompt.slice(0, 12) || "当前会话";
+
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={`block w-full rounded-xl border p-2.5 text-left transition ${focused ? "border-[var(--brand-ring)] bg-[var(--brand-soft)] shadow-[0_8px_24px_-14px_rgba(124,92,255,.55)]" : "border-[var(--hairline)] bg-background hover:bg-[var(--glass)] hover:border-[var(--glass-border)]"}`}
+        >
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <div className="min-w-0">
+                    <div className="mb-1.5 flex items-center gap-1.5">
+                        <Tag className="m-0 flex h-5 items-center rounded-md px-1.5 text-[10px] leading-none" color="purple">
+                            当前
+                        </Tag>
+                        {session.running ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--brand-hi)]">
+                                <LoaderCircle className="size-3 animate-spin" />
+                                生成中
+                            </span>
+                        ) : null}
+                    </div>
+                    <div className="truncate text-sm font-semibold leading-5">{title}</div>
+                </div>
+                <div className="grid justify-items-end gap-1">
+                    <div className="flex gap-1">
+                        {successCount ? (
+                            <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="blue">
+                                成功 {successCount}
+                            </Tag>
+                        ) : null}
+                        {failCount ? (
+                            <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="red">
+                                失败 {failCount}
+                            </Tag>
+                        ) : null}
+                        {pendingCount ? (
+                            <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none">等待 {pendingCount}</Tag>
+                        ) : null}
+                    </div>
+                    {session.running ? (
+                        <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="green">
+                            {formatDuration(elapsedMs)}
+                        </Tag>
+                    ) : null}
+                </div>
+            </div>
+        </button>
     );
 }
 
@@ -643,7 +814,7 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
     return (
         <button
             type="button"
-            className={`block w-full rounded-lg border p-2 text-left transition ${active ? "border-stone-900 bg-blue-50 dark:border-stone-100 dark:bg-blue-950/20" : "border-stone-200 bg-background hover:bg-stone-50 dark:border-stone-800 dark:hover:bg-stone-900"}`}
+            className={`block w-full rounded-xl border p-2.5 text-left transition ${active ? "border-[var(--brand-ring)] bg-[var(--brand-soft)] shadow-[0_8px_24px_-14px_rgba(124,92,255,.55)]" : "border-[var(--hairline)] bg-background hover:bg-[var(--glass)] hover:border-[var(--glass-border)]"}`}
             onClick={onClick}
         >
             <div className="grid grid-cols-[minmax(128px,1fr)_auto] gap-2">
@@ -656,6 +827,12 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                                 {thumbnails.map((image, index) => (
                                     <img key={`${log.id}-${index}`} src={image} alt="" className="size-8 shrink-0 rounded-md object-cover" />
                                 ))}
+                            </div>
+                        ) : null}
+                        {log.skill ? (
+                            <div className="mt-2 flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                                <FileText className="size-3 shrink-0" />
+                                <span className="truncate">{log.skill.name}</span>
                             </div>
                         ) : null}
                     </div>
@@ -730,6 +907,7 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         size: log.size || config.size || "",
         quality: log.quality || config.quality || "",
         status: log.status || "成功",
+        skill: normalizeSkill(log.skill),
         images,
         thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
     };
@@ -762,6 +940,14 @@ function moveListItem<T>(items: T[], index: number, offset: number) {
     return next;
 }
 
+function normalizeSkill(skill: Partial<ImageSkill> | null | undefined): ImageSkill | null {
+    const content = typeof skill?.content === "string" ? skill.content : "";
+    if (!content.trim()) return null;
+    const name = typeof skill?.name === "string" && skill.name.trim() ? skill.name : "uploaded-skill.md";
+    const bytes = Number.isFinite(skill?.bytes) ? Number(skill?.bytes) : new Blob([content]).size;
+    return { name, content, bytes };
+}
+
 function ReferenceOrderButtons({ index, total, onMove }: { index: number; total: number; onMove: (offset: number) => void }) {
     if (total <= 1) return null;
     return (
@@ -777,6 +963,7 @@ function buildLog({
     model,
     config,
     references,
+    skill,
     durationMs,
     successCount,
     failCount,
@@ -787,6 +974,7 @@ function buildLog({
     model: string;
     config: GenerationLogConfig;
     references: ReferenceImage[];
+    skill: ImageSkill | null;
     durationMs: number;
     successCount: number;
     failCount: number;
@@ -809,6 +997,7 @@ function buildLog({
         model,
         config: logConfig,
         references,
+        skill,
         durationMs,
         successCount,
         failCount,
@@ -818,5 +1007,45 @@ function buildLog({
         status,
         images,
         thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
+    };
+}
+
+function mergeLog(
+    base: GenerationLog,
+    {
+        prompt,
+        references,
+        skill,
+        durationMs,
+        successCount,
+        failCount,
+        addedCount,
+        images,
+    }: {
+        prompt: string;
+        references: ReferenceImage[];
+        skill: ImageSkill | null;
+        durationMs: number;
+        successCount: number;
+        failCount: number;
+        addedCount: number;
+        images: GeneratedImage[];
+    },
+): GenerationLog {
+    const mergedImages = [...base.images, ...images];
+    const mergedSuccess = (base.successCount ?? base.images.length) + successCount;
+    return {
+        ...base,
+        prompt: prompt || base.prompt,
+        time: new Date().toLocaleString("zh-CN", { hour12: false }),
+        references: references.length ? references : base.references,
+        skill,
+        durationMs: (base.durationMs || 0) + durationMs,
+        successCount: mergedSuccess,
+        failCount: (base.failCount || 0) + failCount,
+        imageCount: (base.imageCount || base.images.length) + addedCount,
+        status: mergedSuccess ? "成功" : "失败",
+        images: mergedImages,
+        thumbnails: mergedImages.map((image) => image.dataUrl).filter(Boolean),
     };
 }
